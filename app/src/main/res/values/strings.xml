@@ -23,6 +23,10 @@
     <string name="app_missing">That app is no longer installed</string>
     <string name="no_app_for_this">No app on this phone can do that</string>
     <string name="saved">Saved</string>
+    <string name="lock_settings_title">Also lock Settings?</string>
+    <string name="lock_settings_info">Recommended. Otherwise anyone holding your phone can switch App Locker off or uninstall it from Settings. Settings will use your master code.</string>
+    <string name="lock_settings_yes">Lock Settings</string>
+    <string name="not_now">Not now</string>
 
     <string name="menu_master">Change master code</string>
     <string name="menu_icon">Locker name &amp; icon</string>
@@ -32,6 +36,7 @@
     <string name="icon_changed">Done. Your launcher may take a moment to update.</string>
 
     <string name="code_enter">Enter code</string>
+    <string name="delete">Delete</string>
     <string name="code_new">Choose a new code</string>
     <string name="code_confirm">Enter it again to confirm</string>
     <string name="code_hint_pin">At least 4 digits, then ✓</string>

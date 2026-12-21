@@ -44,7 +44,7 @@ final class PatternView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         float cell = w / (float) N;
-        radius = cell / 8;
+        radius = cell / 11;
         for (int i = 0; i < N * N; i++) {
             cx[i] = cell * (i % N + 0.5f);
             cy[i] = cell * (i / N + 0.5f);

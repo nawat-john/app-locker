@@ -2,8 +2,13 @@ package dev.applocker;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
+import android.telecom.TelecomManager;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -45,6 +50,28 @@ final class Store {
     static Set<String> lockedApps(Context c) {
         Set<String> s = new HashSet<>(locks(c).getAll().keySet());
         s.remove(c.getPackageName());
+        return s;
+    }
+
+    /** Launchers. Locking one would lock the home screen itself. */
+    static Set<String> homeApps(Context c) {
+        Set<String> s = new HashSet<>();
+        for (ResolveInfo r : c.getPackageManager().queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)) {
+            if (r.priority >= 0) s.add(r.activityInfo.packageName); // skip Settings' boot-time FallbackHome (-1000)
+        }
+        return s;
+    }
+
+    /** Phone and call screens. Never covered, so incoming and emergency calls always work. */
+    static Set<String> phoneApps(Context c) {
+        Set<String> s = new HashSet<>(Arrays.asList("com.android.phone", "com.android.server.telecom",
+                "com.android.dialer", "com.google.android.dialer", "com.samsung.android.incallui"));
+        if (Build.VERSION.SDK_INT >= 23) {
+            TelecomManager t = (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+            String d = t == null ? null : t.getDefaultDialerPackage();
+            if (d != null) s.add(d);
+        }
         return s;
     }
 

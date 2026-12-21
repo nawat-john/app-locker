@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.GridLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -26,6 +27,7 @@ import android.window.OnBackInvokedDispatcher;
  */
 public class CodeActivity extends Activity {
     static final String EXTRA_PKG = "pkg", EXTRA_SET = "set", EXTRA_CODE = "code";
+    private static final String DEL = "del";
 
     String pkg;
     private char setType;      // 0 = verify mode
@@ -46,9 +48,21 @@ public class CodeActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String newPkg = i.getStringExtra(EXTRA_PKG);
-        if (newPkg != null && newPkg.equals(pkg)) return; // same app again: keep what was typed
+        // Same app, same code: keep what was typed. A changed code must rebuild, or the old one would still work.
+        if (newPkg != null && newPkg.equals(pkg) && stored != null && stored.equals(Store.code(this, newPkg))) return;
         setIntent(i);
         build(i);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        // Left this screen without finishing it (Home, another app): the locker needs the master code again.
+        if (!isFinishing() && !isChangingConfigurations()) Store.masterOk = false;
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (setType != 0 && !isChangingConfigurations()) finish(); // a half-set code is abandoned, not left lying around
     }
 
     @SuppressWarnings("deprecation")
@@ -90,7 +104,7 @@ public class CodeActivity extends Activity {
         PackageManager pm = getPackageManager();
         CharSequence label = null;
         try {
-            if (pkg != null) {
+            if (pkg != null && !pkg.equals(getPackageName())) { // the locker itself stays anonymous (disguise)
                 icon.setImageDrawable(pm.getApplicationIcon(pkg));
                 label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
             }
@@ -130,12 +144,21 @@ public class CodeActivity extends Activity {
     private View pinPad(float dp) {
         GridLayout g = new GridLayout(this);
         g.setColumnCount(3);
-        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"};
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", DEL, "0", "✓"};
         int size = (int) (76 * dp);
         for (String k : keys) {
-            Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-            b.setText(k);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            View b;
+            if (k.equals(DEL)) { // a built-in icon: "⌫" is missing from many older/OEM fonts
+                ImageButton del = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+                del.setImageResource(android.R.drawable.ic_input_delete);
+                del.setContentDescription(getString(R.string.delete));
+                b = del;
+            } else {
+                Button t = new Button(this, null, android.R.attr.borderlessButtonStyle);
+                t.setText(k);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+                b = t;
+            }
             b.setOnClickListener(v -> key(k));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = size;
@@ -149,7 +172,7 @@ public class CodeActivity extends Activity {
     }
 
     private void key(String k) {
-        if (k.equals("⌫")) {
+        if (k.equals(DEL)) {
             if (pin.length() > 0) pin.setLength(pin.length() - 1);
         } else if (k.equals("✓")) {
             String code = pin.toString();
@@ -158,7 +181,7 @@ public class CodeActivity extends Activity {
         } else if (pin.length() < 16) {
             pin.append(k);
         }
-        dots.setText(TextUtils.join("", java.util.Collections.nCopies(pin.length(), "●")));
+        dots.setText(TextUtils.join("", java.util.Collections.nCopies(pin.length(), "•")));
     }
 
     private void submit(String code) {

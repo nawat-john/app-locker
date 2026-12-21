@@ -82,8 +82,16 @@ package name.
 
 * The locker never modifies, kills or injects into other apps. It only starts its own
   lock screen on top of them.
-* Launchers aren't listed (no LAUNCHER category), and System UI, keyboards,
-  permission dialogs and the installer are always ignored, so the phone can't be locked out.
+* **Launchers** (apps answering `CATEGORY_HOME`, excluding Settings' boot-time
+  `FallbackHome` at priority −1000) are never listed and never locked, so the home
+  screen can't be locked.
+* **Phone/call apps** (the default dialer, telecom and in-call UI) are always ignored,
+  so incoming and emergency calls are never covered.
+* System UI, keyboards, permission dialogs and the installer are ignored too.
+* **Over the phone's own lock screen** (alarm, camera, calls) nothing is covered.
+  The lock waits for `USER_PRESENT`, so the alarm can still be dismissed.
+* `FLAG_ACTIVITY_NO_USER_ACTION` on the lock screen, so a covered video app doesn't
+  slip into picture-in-picture above it.
 * Recovery: Android **Safe Mode** turns off third-party accessibility services.
   Uninstalling from Safe Mode removes every lock.
 * `allowBackup=false` plus data-extraction rules: locks never move to another
@@ -98,6 +106,32 @@ package name.
 | Device, API 36 (Android 16) | first-run master code, lock Settings with a PIN, lock Calculator/Clock with a pattern, re-lock after Home, re-lock after screen-off, wrong-code cooldown, remove lock, disguise shortcut, icon presets | emulator plus adb |
 | Device, API 21 (Android 5.0) | same smoke test on the minimum version, including the pre-Oreo shortcut path | emulator plus adb |
 | Regression | after the tests, unlocked apps open normally and nothing crashes in logcat | `adb logcat` |
+
+### v1.0.0 results
+
+| Check | Android 16 (API 36) | Android 5.0 (API 21, release APK) |
+|-------|---------------------|-----------------------------------|
+| Unit tests (5 tests) and lint | pass | — |
+| First run: master code, offer to lock Settings | pass | pass |
+| PIN lock: wrong code, then right code | pass | pass |
+| Pattern lock: wrong pattern, then right pattern | pass | screen checked by eye (`input motionevent` doesn't exist on API 21) |
+| Re-lock after Home, Recents, switching between locked apps | pass | pass |
+| Back on the lock screen goes Home | pass | pass |
+| Notification shade doesn't re-lock | pass | — |
+| Screen off, then secure keyguard: lock already up on wake | pass | — (this image freezes on sleep) |
+| Cooldown after 5 wrong guesses | pass | — |
+| Master code asked again after leaving (incl. a left-open set-code screen) | pass | pass |
+| Disguised shortcut ("Clock" shown as "Timer") opens the app | pass | — |
+| Own-icon disguise (Calculator alias) and back | pass | — |
+| Uninstall removes the locks and the accessibility entry; reinstall starts clean | pass | — |
+| No crashes in logcat | pass | pass |
+
+Bugs found and fixed while testing: master re-lock moved from `onStop` to `onPause`
+(onStop arrives late); Settings was being treated as a launcher (FallbackHome); the
+⌫ glyph is missing from Android 5 fonts (now the built-in delete icon); a left-open
+set-code screen kept the master unlock alive. From the code review: a changed code
+not reaching a lock screen that was already open, picture-in-picture escape,
+launcher/dialer/alarm lock-outs, and a recycled-bitmap crash in the picture picker.
 
 ## 6. Milestones
 

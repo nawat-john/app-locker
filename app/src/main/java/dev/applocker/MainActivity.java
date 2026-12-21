@@ -93,9 +93,10 @@ public final class MainActivity extends Activity {
         filter();
     }
 
-    @Override protected void onStop() {
-        super.onStop();
+    @Override protected void onPause() {
+        super.onPause();
         // Leaving the locker (not just opening one of our own screens) requires the master code again.
+        // onPause, not onStop: onStop can arrive a second late, long enough to slip back in.
         if (!awaitingResult && !isChangingConfigurations()) Store.masterOk = false;
     }
 
@@ -106,10 +107,14 @@ public final class MainActivity extends Activity {
             else finish();
         } else if (req == REQ_SET) {
             asking = false;
-            if (res == RESULT_OK && pendingPkg != null && data != null) {
+            // Only with the master unlock still valid (or when creating the very first master code).
+            boolean allowed = Store.masterOk || Store.code(this, getPackageName()) == null;
+            if (res == RESULT_OK && pendingPkg != null && data != null && allowed) {
+                boolean firstMaster = pendingPkg.equals(getPackageName()) && Store.code(this, pendingPkg) == null;
                 Store.setCode(this, pendingPkg, data.getStringExtra(CodeActivity.EXTRA_CODE));
                 if (pendingPkg.equals(getPackageName())) Store.masterOk = true;
                 toast(R.string.saved);
+                if (firstMaster) offerLockSettings();
             } else if (Store.code(this, getPackageName()) == null) {
                 finish(); // backed out of creating the first master code
             }
@@ -128,7 +133,8 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             List<ResolveInfo> ris = pm.queryIntentActivities(
                     new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-            Set<String> seen = new HashSet<>();
+            Set<String> seen = Store.homeApps(this); // never listed: launchers and phone apps
+            seen.addAll(Store.phoneApps(this));
             List<App> apps = new ArrayList<>();
             for (ResolveInfo ri : ris) {
                 String p = ri.activityInfo.packageName;
@@ -197,6 +203,21 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    /** Without this, anyone can switch the locker off or uninstall it from Settings. */
+    private void offerLockSettings() {
+        String settings = "com.android.settings";
+        if (getPackageManager().getLaunchIntentForPackage(settings) == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.lock_settings_title)
+                .setMessage(R.string.lock_settings_info)
+                .setPositiveButton(R.string.lock_settings_yes, (d, w) -> {
+                    Store.setCode(this, settings, Store.code(this, getPackageName()));
+                    filter();
+                })
+                .setNegativeButton(R.string.not_now, null)
+                .show();
+    }
+
     private boolean serviceOn() {
         String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         return s != null && s.contains(getPackageName() + "/");
@@ -250,8 +271,12 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(R.string.pick_picture, (d, w) -> {
                     pendingPkg = pkg;
                     pendingName = name.getText().toString();
-                    launch(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
-                            .addCategory(Intent.CATEGORY_OPENABLE), REQ_IMAGE);
+                    try { // another app: leaving to it ends the master unlock (not launch())
+                        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                                .addCategory(Intent.CATEGORY_OPENABLE), REQ_IMAGE);
+                    } catch (ActivityNotFoundException e) {
+                        toast(R.string.no_app_for_this);
+                    }
                 })
                 .setNeutralButton(R.string.keep_icon, (d, w) -> {
                     try {
@@ -293,10 +318,7 @@ public final class MainActivity extends Activity {
             if (src == null) return null;
             int s = Math.min(src.getWidth(), src.getHeight());
             Bitmap square = Bitmap.createBitmap(src, (src.getWidth() - s) / 2, (src.getHeight() - s) / 2, s, s);
-            Bitmap out = Bitmap.createScaledBitmap(square, ICON_PX, ICON_PX, true);
-            if (square != src) square.recycle();
-            if (out != src) src.recycle();
-            return out;
+            return Bitmap.createScaledBitmap(square, ICON_PX, ICON_PX, true); // small: GC frees the rest
         } catch (Exception e) { // unreadable or huge file, revoked permission...
             return null;
         }
@@ -304,6 +326,7 @@ public final class MainActivity extends Activity {
 
     // ---- helpers ----
 
+    /** Opens one of our own code screens; the master unlock survives it. */
     private void launch(Intent i, int req) {
         try {
             awaitingResult = true;
@@ -314,12 +337,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void open(Intent i) {
+    private void open(Intent i) { // another app: leaving to it ends the master unlock
         try {
-            awaitingResult = true;
             startActivity(i);
         } catch (ActivityNotFoundException e) {
-            awaitingResult = false;
             toast(R.string.no_app_for_this);
         }
     }
@@ -345,8 +366,9 @@ public final class MainActivity extends Activity {
             }
             ((TextView) v.findViewById(R.id.name)).setText(a.label);
             String code = Store.code(MainActivity.this, a.pkg);
-            ((TextView) v.findViewById(R.id.status)).setText(code == null ? ""
-                    : getString(Codes.type(code) == Codes.PIN ? R.string.locked_pin : R.string.locked_pattern));
+            TextView status = v.findViewById(R.id.status);
+            status.setVisibility(code == null ? View.GONE : View.VISIBLE);
+            if (code != null) status.setText(Codes.type(code) == Codes.PIN ? R.string.locked_pin : R.string.locked_pattern);
             return v;
         }
     }
